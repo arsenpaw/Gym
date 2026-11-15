@@ -22,6 +22,12 @@ const summary = (overrides: Partial<SessionSummaryResponse> = {}): SessionSummar
 };
 
 describe('SchedulePage', () => {
+  // The fixture session starts tomorrow and the calendar shows Monday to Sunday, so on a real
+  // Sunday the session would fall in next week. Pin "now" to a Wednesday morning (Date only,
+  // timers stay real for user-event and waitFor).
+  beforeEach(() => vi.setSystemTime(new Date(2026, 10, 11, 9, 0)));
+  afterEach(() => vi.useRealTimers());
+
   it('shows this week from Monday to Sunday, including Sunday sessions, for staff', async () => {
     signInAs('Receptionist');
     const sunday = dayjs().startOf('week').add(6, 'day').hour(10);

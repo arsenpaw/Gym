@@ -10,6 +10,7 @@ import {
   useRoomsCreate,
   useRoomsUpdate,
 } from '../../api/generated/endpoints/rooms/rooms';
+import { getReportsLoadQueryKey } from '../../api/generated/endpoints/reports/reports';
 import type { RoomResponse } from '../../api/generated/model';
 import { roomFormSchema, type RoomFormValues } from './roomForm';
 
@@ -28,8 +29,15 @@ const RoomForm = ({ room, onDone }: { room?: RoomResponse; onDone: () => void })
     defaultValues: { name: room?.name ?? '', capacity: room?.capacity ?? 20 },
   });
   const onSuccess = async () => {
-    await queryClient.invalidateQueries({ queryKey: getRoomsListQueryKey() });
-    if (room) await queryClient.invalidateQueries({ queryKey: getRoomsGetQueryKey(room.id) });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: getRoomsListQueryKey() }),
+      ...(room
+        ? [
+            queryClient.invalidateQueries({ queryKey: getRoomsGetQueryKey(room.id) }),
+            queryClient.invalidateQueries({ queryKey: getReportsLoadQueryKey() }),
+          ]
+        : []),
+    ]);
     notifications.show({ color: 'teal', message: room ? 'Room updated' : 'Room created' });
     onDone();
   };

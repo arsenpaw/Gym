@@ -24,7 +24,14 @@ export const NotificationsPage = () => {
   const list = useNotificationsList(status === 'All' ? undefined : { Status: status });
   const clients = useClientsList();
   const clientNames = new Map((clients.data ?? []).map((c) => [c.id, c.fullName]));
-  const refresh = () => queryClient.invalidateQueries({ queryKey: getNotificationsListQueryKey() });
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: getNotificationsListQueryKey() }),
+      // per-client message histories (ClientMessagesPanel) show the same notifications
+      queryClient.invalidateQueries({
+        predicate: ({ queryKey }) => typeof queryKey[0] === 'string' && /^\/api\/clients\/[^/]+\/messages/.test(queryKey[0]),
+      }),
+    ]);
   const run = useNotificationsRun({
     mutation: {
       meta: { errorTitle: 'The run failed' },

@@ -10,6 +10,7 @@ import {
   useTrainersHire,
   useTrainersUpdateProfile,
 } from '../../api/generated/endpoints/trainers/trainers';
+import { getReportsLoadQueryKey } from '../../api/generated/endpoints/reports/reports';
 import type { TrainerResponse } from '../../api/generated/model';
 import { toTrainerRequest, trainerFormDefaults, trainerFormSchema, type TrainerFormValues } from './trainerForm';
 
@@ -29,7 +30,11 @@ const TrainerForm = ({ trainer, onDone, onSaved }: { trainer?: TrainerResponse; 
   });
   const onSuccess = async (saved: TrainerResponse) => {
     queryClient.setQueryData(getTrainersGetQueryKey(saved.id), saved);
-    await queryClient.invalidateQueries({ queryKey: getTrainersListQueryKey() });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: getTrainersListQueryKey() }),
+      // The load report shows the trainer's name.
+      queryClient.invalidateQueries({ queryKey: getReportsLoadQueryKey() }),
+    ]);
     notifications.show({ color: 'teal', message: trainer ? 'Trainer updated' : 'Trainer hired' });
     onDone();
     onSaved?.(saved);

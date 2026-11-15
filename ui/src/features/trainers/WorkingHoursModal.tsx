@@ -5,7 +5,11 @@ import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { Select, TimeInput } from 'react-hook-form-mantine';
-import { getTrainersGetQueryKey, useTrainersSetWorkingHours } from '../../api/generated/endpoints/trainers/trainers';
+import {
+  getTrainersGetQueryKey,
+  getTrainersListQueryKey,
+  useTrainersSetWorkingHours,
+} from '../../api/generated/endpoints/trainers/trainers';
 import { DayOfWeek, type TrainerResponse } from '../../api/generated/model';
 import {
   toWorkingHoursRequest,
@@ -32,8 +36,9 @@ const WorkingHoursForm = ({ trainer, onDone }: { trainer: TrainerResponse; onDon
   const rows = useFieldArray({ control, name: 'hours' });
   const save = useTrainersSetWorkingHours({
     mutation: {
-      onSuccess: (saved) => {
+      onSuccess: async (saved) => {
         queryClient.setQueryData(getTrainersGetQueryKey(saved.id), saved);
+        await queryClient.invalidateQueries({ queryKey: getTrainersListQueryKey() });
         notifications.show({ color: 'teal', message: 'Working hours saved' });
         onDone();
       },

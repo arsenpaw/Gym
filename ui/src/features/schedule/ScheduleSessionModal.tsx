@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch } from 'react-hook-form';
 import { NumberInput, SegmentedControl, Select, TextInput, TimeInput } from 'react-hook-form-mantine';
 import { useRoomsList } from '../../api/generated/endpoints/rooms/rooms';
+import { getReportsLoadQueryKey } from '../../api/generated/endpoints/reports/reports';
 import { useSessionsSchedule } from '../../api/generated/endpoints/sessions/sessions';
 import { useTrainersList } from '../../api/generated/endpoints/trainers/trainers';
 import { SessionType } from '../../api/generated/model';
@@ -43,7 +44,10 @@ const ScheduleSessionForm = ({ slot, onDone }: { slot: SessionSlot; onDone: () =
     mutation: {
       meta: { errorTitle: 'Could not schedule the session' },
       onSuccess: async () => {
-        await invalidateSessions(queryClient);
+        await Promise.all([
+          invalidateSessions(queryClient),
+          queryClient.invalidateQueries({ queryKey: getReportsLoadQueryKey() }),
+        ]);
         notifications.show({ color: 'teal', message: 'Session scheduled' });
         onDone();
       },

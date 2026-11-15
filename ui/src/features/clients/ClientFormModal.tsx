@@ -10,6 +10,8 @@ import {
   useClientsRegister,
   useClientsUpdate,
 } from '../../api/generated/endpoints/clients/clients';
+import { getClientMessagesListQueryKey, getClientMessagesPreviewQueryKey } from '../../api/generated/endpoints/client-messages/client-messages';
+import { getReportsClientActivityQueryKey } from '../../api/generated/endpoints/reports/reports';
 import type { ClientDetailsResponse } from '../../api/generated/model';
 import { today } from '../../lib/dates';
 import { clientFormDefaults, clientFormSchema, toClientRequest, type ClientFormValues } from './clientForm';
@@ -35,7 +37,18 @@ const ClientForm = ({ client, onDone, onSaved }: { client?: ClientDetailsRespons
   });
   const onSuccess = async (saved: ClientDetailsResponse) => {
     queryClient.setQueryData(getClientsGetQueryKey(saved.id), saved);
-    await queryClient.invalidateQueries({ queryKey: getClientsListQueryKey() });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: getClientsListQueryKey() }),
+      queryClient.invalidateQueries({ queryKey: getReportsClientActivityQueryKey() }),
+      // Trainer responses list assigned clients with their names.
+      queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === 'string' && q.queryKey[0].startsWith('/api/trainers') }),
+      ...(client
+        ? [
+            queryClient.invalidateQueries({ queryKey: getClientMessagesPreviewQueryKey(saved.id) }),
+            queryClient.invalidateQueries({ queryKey: getClientMessagesListQueryKey(saved.id) }),
+          ]
+        : []),
+    ]);
     notifications.show({ color: 'teal', message: client ? 'Client updated' : 'Client registered' });
     onDone();
     onSaved?.(saved);
