@@ -7,6 +7,7 @@ import { SegmentedControl, Select, TextInput } from 'react-hook-form-mantine';
 import { QueryErrorAlert } from '../../api/QueryErrorAlert';
 import { useClientsPurchaseMembership } from '../../api/generated/endpoints/clients/clients';
 import { useMembershipPlansList } from '../../api/generated/endpoints/membership-plans/membership-plans';
+import { getReportsRevenueQueryKey } from '../../api/generated/endpoints/reports/reports';
 import { PaymentMethod } from '../../api/generated/model';
 import { today } from '../../lib/dates';
 import { formatMoney } from '../../lib/format';
@@ -34,7 +35,11 @@ const PurchaseForm = ({ clientId, onDone }: { clientId: string; onDone: () => vo
     mutation: {
       meta: { errorTitle: 'Could not sell the membership' },
       onSuccess: async () => {
-        await refreshClient(queryClient, clientId);
+        await Promise.all([
+          refreshClient(queryClient, clientId),
+          // The sale records a payment.
+          queryClient.invalidateQueries({ queryKey: getReportsRevenueQueryKey() }),
+        ]);
         notifications.show({ color: 'teal', message: 'Membership sold' });
         onDone();
       },

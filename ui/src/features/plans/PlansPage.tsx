@@ -7,6 +7,7 @@ import { DataTable } from 'mantine-datatable';
 import { useState } from 'react';
 import { QueryErrorAlert } from '../../api/QueryErrorAlert';
 import {
+  getMembershipPlansGetQueryKey,
   getMembershipPlansListQueryKey,
   useMembershipPlansActivate,
   useMembershipPlansDeactivate,
@@ -26,7 +27,15 @@ export const PlansPage = () => {
   const [formOpened, form] = useDisclosure(false);
   const queryClient = useQueryClient();
   const plans = useMembershipPlansList({ includeInactive });
-  const refresh = { mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getMembershipPlansListQueryKey() }) } };
+  const refresh = {
+    mutation: {
+      onSuccess: (_data: unknown, { id }: { id: string }) =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: getMembershipPlansListQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getMembershipPlansGetQueryKey(id) }),
+        ]),
+    },
+  };
   const activate = useMembershipPlansActivate(refresh);
   const deactivate = useMembershipPlansDeactivate(refresh);
 

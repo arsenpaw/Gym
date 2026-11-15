@@ -41,6 +41,7 @@ import { problemMessage } from '../../api/problem';
 import { Role, hasAnyRole } from '../../auth/roles';
 import { useRoles } from '../../auth/useRoles';
 import { formatDate } from '../../lib/format';
+import { invalidateSessions } from '../schedule/invalidateSessions';
 import { TrainerFormModal } from './TrainerFormModal';
 import { sortByWeekDay } from './workingHoursForm';
 import { WorkingHoursModal } from './WorkingHoursModal';
@@ -76,7 +77,7 @@ export const TrainerDetailsPage = () => {
     mutation: {
       onSuccess: async () => {
         setIdentity(null);
-        await refresh();
+        await Promise.all([refresh(), invalidateSessions(queryClient)]);
         notifications.show({ color: 'teal', message: 'Login linked' });
       },
     },

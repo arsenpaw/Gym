@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { DataTable } from 'mantine-datatable';
 import { useState } from 'react';
 import { useClientsList } from '../../api/generated/endpoints/clients/clients';
+import { getReportsLoadQueryKey } from '../../api/generated/endpoints/reports/reports';
 import { useRoomsList } from '../../api/generated/endpoints/rooms/rooms';
 import { useSessionsBook, useSessionsCancel, useSessionsCancelBooking, useSessionsGet } from '../../api/generated/endpoints/sessions/sessions';
 import { useTrainersList } from '../../api/generated/endpoints/trainers/trainers';
@@ -32,7 +33,8 @@ const SessionDetails = ({ sessionId }: { sessionId: string }) => {
   const rooms = useRoomsList({ includeInactive: true });
   const clients = useClientsList({ query: { enabled: isStaff } });
   const [clientToBook, setClientToBook] = useState<string | null>(null);
-  const refresh = () => invalidateSessions(queryClient);
+  const refresh = () =>
+    Promise.all([invalidateSessions(queryClient), queryClient.invalidateQueries({ queryKey: getReportsLoadQueryKey() })]);
   const book = useSessionsBook({
     mutation: {
       meta: { errorTitle: 'Could not book the client' },

@@ -7,6 +7,7 @@ import { DataTable } from 'mantine-datatable';
 import { useState } from 'react';
 import { QueryErrorAlert } from '../../api/QueryErrorAlert';
 import {
+  getRoomsGetQueryKey,
   getRoomsListQueryKey,
   useRoomsActivate,
   useRoomsDeactivate,
@@ -25,7 +26,15 @@ export const RoomsPage = () => {
   const [formOpened, form] = useDisclosure(false);
   const queryClient = useQueryClient();
   const rooms = useRoomsList({ includeInactive });
-  const refresh = { mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getRoomsListQueryKey() }) } };
+  const refresh = {
+    mutation: {
+      onSuccess: (_: unknown, { id }: { id: string }) =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: getRoomsListQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getRoomsGetQueryKey(id) }),
+        ]),
+    },
+  };
   const activate = useRoomsActivate(refresh);
   const deactivate = useRoomsDeactivate(refresh);
 
