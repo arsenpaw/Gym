@@ -12,7 +12,7 @@ Backend API for the fitness club system. It is the only owner of domain logic an
 - xUnit v3 tests on Microsoft.Testing.Platform
 - Architecture rules: NetArchTest + Roslyn in `tests/FitnessClub.ArchitectureTests`
 
-Package versions live only in `Directory.Packages.props`. Never put a `Version` on a `PackageReference`. `Newtonsoft.Json` is pinned to 13.0.4 because Hangfire.Core would otherwise pull a vulnerable 11.x (NU1903).
+Package versions live only in `Directory.Packages.props`. Never put a `Version` on a `PackageReference`. `Newtonsoft.Json` is pinned to 13.0.4 because Hangfire.Core would otherwise pull a vulnerable 11.x (NU1903). `System.Security.Cryptography.Pkcs` is pinned to 10.0.15 because Microsoft.Data.SqlClient would otherwise pull a vulnerable 9.0.11 (NU1902/NU1903).
 
 ## Commands
 
