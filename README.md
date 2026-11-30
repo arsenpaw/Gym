@@ -32,22 +32,168 @@ docker compose -f deploy/docker-compose.yml ps              # wait until all thr
 Sign in with the same test accounts as the live demo (details in [Demo Data and Users](docs/Code/Demo%20Data%20and%20Users.md)). The API migrates and seeds mock data on first start.
 
 Stop with `docker compose -f deploy/docker-compose.yml down`. Add `-v` to wipe the database too.
-To run without Docker, see `api/CLAUDE.md` and `ui/CLAUDE.md`. All settings are in `deploy/CLAUDE.md`.
+To run without Docker: `dotnet run --project src/FitnessClub.Api` from `api/` and `npm run dev` from `ui/`. The API needs a SQL Server connection string (`ConnectionStrings:FitnessClub`) and the Auth0 settings. All settings, with comments, are in `deploy/.env.example`.
 
 ## Patterns used
 
 Diagrams (use cases, UML classes, architecture, sequences) and the full pattern catalogue with GRASP and SOLID are in [docs/Code/Design](docs/Code/Design/).
 
-**GoF**
-- **Strategy:** `INotificationSender` is `SendGridNotificationSender` (Twilio SendGrid) when an API key is configured, otherwise `LoggingNotificationSender`; `TimeProvider` as the clock.
-- **Adapter:** `SendGridNotificationSender` wraps the SendGrid REST API; repositories wrap EF Core; `AccessTokenBridge` wraps Auth0 for the HTTP client.
-- **Facade:** one `I{Name}Service` per area in front of repositories, aggregates and the unit of work.
-- **Factory Method** (static factories): `Client.Register`, `Trainer.Hire`, `Notification.MembershipExpiring`, `Money.Of`…, with private constructors.
-- **Command:** the Hangfire `ExpiryNotificationJob`, stored and run later.
-- **Chain of Responsibility:** `ExceptionToProblemDetailsHandler` in the ASP.NET Core pipeline; axios interceptors in the UI.
-- **Observer:** TanStack Query subscriptions and query invalidation.
-- **Template Method** (template fill): `EmailTemplates` fills fixed HTML email templates.
-- **Decorator** (tests): `CountingUnitOfWork`.
+### GoF patterns
+
+Ten GoF patterns, each with where it lives and a shortened excerpt from the code. Paths under `api/src/` start with the project name.
+
+| Pattern | Kind | Where |
+|---|---|---|
+| Strategy | behavioral | `INotificationSender`, `TimeProvider` |
+| Adapter | structural | `SendGridNotificationSender`, repositories, `AccessTokenBridge` |
+| Facade | structural | `I{Name}Service` per area |
+| Factory Method | creational | `Client.Register`, `Trainer.Hire`, `Notification.MembershipExpiring` |
+| Singleton | creational | `EmailTemplates`, the UI's `QueryClient` |
+| Template Method | behavioral | `EmailTemplates` |
+| Command | behavioral | `ExpiryNotificationJob` (Hangfire) |
+| Chain of Responsibility | behavioral | `ExceptionToProblemDetailsHandler`, axios interceptors |
+| Observer | behavioral | TanStack Query subscriptions |
+| Decorator | structural (tests) | `CountingUnitOfWork` |
+
+**Strategy.** Two interchangeable ways to deliver a notification. Startup picks one: SendGrid when an API key is set, otherwise the log. The services that send never know which one they got. `TimeProvider` is a strategy too: tests swap in `FakeTimeProvider`.
+`FitnessClub.Application/Abstractions/INotificationSender.cs`, `FitnessClub.Infrastructure/DependencyInjection.cs`
+
+```csharp
+public interface INotificationSender
+{
+    Task SendAsync(Notification notification, CancellationToken cancellationToken);
+}
+
+if (string.IsNullOrWhiteSpace(configuration["SendGrid:ApiKey"]))
+    services.AddScoped<INotificationSender, LoggingNotificationSender>();
+else
+    services.AddHttpClient<INotificationSender, SendGridNotificationSender>(...);
+```
+
+**Adapter.** Fits an outside API to an interface the app owns. `SendGridNotificationSender` turns `SendAsync(notification)` into a SendGrid REST call. Repositories turn EF Core's `DbSet` into domain repository interfaces. In the UI, `AccessTokenBridge` turns the Auth0 hook into a plain token function for the HTTP client.
+`FitnessClub.Infrastructure/Notifications/SendGridNotificationSender.cs`, `FitnessClub.Infrastructure/Persistence/Repositories/`, `ui/src/auth/AccessTokenBridge.tsx`
+
+```csharp
+internal sealed class SendGridNotificationSender(HttpClient http, IOptions<SendGridOptions> options) : INotificationSender
+{
+    public async Task SendAsync(Notification notification, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "v3/mail/send") { Content = JsonContent.Create(Mail(notification, sendGrid)) };
+        using var response = await http.SendAsync(request, cancellationToken);
+    }
+}
+
+internal sealed class ClientRepository(FitnessClubDbContext db) : Repository<Client>(db), IClientRepository
+```
+
+**Facade.** One service per area hides repositories, aggregates and the unit of work behind a few calls. A controller depends only on the service interface.
+`FitnessClub.Application/Clients/IClientService.cs`, `ClientService.cs` (same shape in every area)
+
+```csharp
+public async Task<VisitResponse> CheckInAsync(Guid id, CancellationToken cancellationToken)
+{
+    var client = await FindAsync(id, cancellationToken);
+    var visit = client.CheckIn(timeProvider.GetLocalNow());
+    visits.Add(visit);
+    await unitOfWork.SaveChangesAsync(cancellationToken);
+    return VisitResponse.FromEntity(visit);
+}
+```
+
+**Factory Method** (static factory variant). Aggregates have private constructors. A named static method creates them and checks the rules, so an invalid object can't exist.
+`FitnessClub.Domain/Clients/Client.cs`, `Trainers/Trainer.cs`, `Notifications/Notification.cs`, value objects' `Create`/`Of`
+
+```csharp
+public static Client Register(PersonName name, DateOnly dateOfBirth, EmailAddress email, PhoneNumber? phone, DateTimeOffset now)
+{
+    var client = new Client { RegisteredAt = now };
+    client.UpdateProfile(name, dateOfBirth, email, phone, now);
+    return client;
+}
+```
+
+**Singleton** (container-managed). The DI container keeps exactly one `EmailTemplates`, which loads its HTML once. The UI creates one `QueryClient` for the whole app.
+`FitnessClub.Infrastructure/DependencyInjection.cs`, `ui/src/app/App.tsx`
+
+```csharp
+services.AddSingleton<IEmailTemplates, EmailTemplates>();
+```
+```tsx
+const [queryClient] = useState(createQueryClient);
+```
+
+**Template Method** (template fill variant). Fixed HTML email layouts with `{{Token}}` slots. Only the values change. A missing value stops the email from being built.
+`FitnessClub.Infrastructure/Notifications/EmailTemplates.cs`, `Notifications/Templates/*.html`
+
+```html
+<h1>Your membership ends on {{EndsOn}}</h1>
+```
+```csharp
+private static string Fill(string template, IReadOnlyDictionary<string, string> values) =>
+    Placeholder().Replace(template, match =>
+        values.TryGetValue(match.Groups[1].Value, out var value)
+            ? WebUtility.HtmlEncode(value)
+            : throw new InvalidOperationException(...));
+```
+
+**Command.** Hangfire stores the call as a job in SQL Server and runs it later, outside the HTTP request. The job is the command, Hangfire is the invoker and the notification service is the receiver.
+`FitnessClub.Infrastructure/BackgroundJobs/ExpiryNotificationJob.cs`
+
+```csharp
+internal sealed class ExpiryNotificationJob(IExpiryNotificationService notifications)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 600)]
+    public Task RunAsync(CancellationToken cancellationToken) => notifications.RunAsync(cancellationToken);
+}
+```
+
+**Chain of Responsibility.** Each handler either deals with the request or passes it on. In the API, the exception handler in the ASP.NET Core pipeline turns exceptions into RFC 7807 responses. In the UI, axios interceptors add the token and reject HTML responses.
+`FitnessClub.Api/ErrorHandling/ExceptionToProblemDetailsHandler.cs`, `ui/src/api/http.ts`
+
+```csharp
+var (status, title, detail) = exception switch
+{
+    DomainException e => (StatusCodes.Status400BadRequest, "Invalid request", e.Message),
+    NotFoundException e => (StatusCodes.Status404NotFound, "Not found", e.Message),
+    ConflictException e => (StatusCodes.Status409Conflict, "Conflict", e.Message),
+    _ => (StatusCodes.Status500InternalServerError, "Server error", "An unexpected error occurred."),
+};
+```
+```ts
+httpClient.interceptors.request.use(async (config) => {
+  const token = await accessTokenProvider?.();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+```
+
+**Observer.** A screen that uses a generated query hook subscribes to that query in the `QueryClient` cache. After a change, the code invalidates the query and every subscribed screen refetches. `MutationCache.onError` watches every change and shows one error toast.
+`ui/src/app/queryClient.ts`, `ui/src/features/*`
+
+```tsx
+const client = useClientsGet(clientId);
+queryClient.invalidateQueries({ queryKey: getReportsRevenueQueryKey() });
+```
+
+**Decorator** (tests). Wraps the real unit of work, counts saves and passes each call on. Service tests check that every use case saves exactly once.
+`api/tests/FitnessClub.IntegrationTests/Services/CountingUnitOfWork.cs`
+
+```csharp
+public sealed class CountingUnitOfWork(IUnitOfWork inner) : IUnitOfWork
+{
+    public int SaveCount { get; private set; }
+
+    public async Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        SaveCount++;
+        await inner.SaveChangesAsync(cancellationToken);
+    }
+}
+```
+
+**How they work together.** One expiry run goes through most of them: Hangfire runs the **Command** → it calls the **Facade** `IExpiryNotificationService` → the repository (**Adapter**) loads clients → `EmailTemplates` (**Template Method**, **Singleton**) builds the email → `Notification.MembershipExpiring` (**Factory Method**) creates the notice → the **Strategy** `INotificationSender` sends it through the SendGrid **Adapter**. If it was started over HTTP and fails, the **Chain of Responsibility** returns a problem details response.
+
+### Other patterns
 
 **Backend**
 - **Clean Architecture:** Domain ← Application ← Infrastructure ← Api. Architecture tests (NetArchTest + Roslyn) enforce it.
